@@ -2,11 +2,13 @@
 """
 fetch_transcripts.py
 Ingestion module for Watchlist Automation Pipeline.
-Fetches YouTube transcripts via youtube-transcript-api with 3-tier fallback and RSS channel discovery.
+Fetches YouTube transcripts via youtube-transcript-api and RSS channel discovery.
 """
 
 import argparse
 import datetime
+import json
+from pathlib import Path
 import os
 import re
 import sys
@@ -29,72 +31,53 @@ def extract_video_id(url_or_id: str) -> str:
     raise ValueError(f"Invalid YouTube URL or Video ID: {url_or_id}")
 
 
-def fetch_ibd_recent_videos(days: int = 7) -> list[dict]:
-    """Fetch videos from IBD YouTube channel RSS feed or web scraper fallback."""
+def fetch_ibd_recent_videos_with_metadata(days: int = 7) -> dict:
+    """Fetch dated matching entries plus full-feed history bounds in one RSS request."""
     rss_url = f"https://www.youtube.com/feeds/videos.xml?channel_id={IBD_CHANNEL_ID}"
-    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"}
-    
+    resp = requests.get(rss_url, headers={"User-Agent": "Mozilla/5.0"}, timeout=10)
+    resp.raise_for_status()
+    root = ET.fromstring(resp.content)
+    if root.tag != "{http://www.w3.org/2005/Atom}feed":
+        raise ValueError("Invalid RSS feed")
+    cutoff = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=days)
     videos = []
-    cutoff_date = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=days)
+    entry_count = 0
+    oldest_dt = None
+    newest_dt = None
+    for entry in root.findall("{http://www.w3.org/2005/Atom}entry"):
+        entry_count += 1
+        title = entry.findtext("{http://www.w3.org/2005/Atom}title")
+        published = entry.findtext("{http://www.w3.org/2005/Atom}published")
+        link_element = entry.find("{http://www.w3.org/2005/Atom}link")
+        if not title or not published or link_element is None:
+            raise ValueError("Incomplete RSS entry")
+        date = datetime.datetime.fromisoformat(published.replace("Z", "+00:00"))
+        if date.tzinfo is None:
+            raise ValueError("Undated RSS entry")
+        date_utc = date.astimezone(datetime.timezone.utc)
+        if oldest_dt is None or date_utc < oldest_dt:
+            oldest_dt = date_utc
+        if newest_dt is None or date_utc > newest_dt:
+            newest_dt = date_utc
+        link = link_element.attrib.get("href", "")
+        if re.search(r"\bstock market today\b", title, re.IGNORECASE) and "/shorts/" not in link and date_utc >= cutoff:
+            videos.append({"video_id": extract_video_id(link), "title": title, "link": link, "published": published})
+    return {
+        "videos": videos,
+        "feed_entry_count": entry_count,
+        "oldest_feed_published": oldest_dt.isoformat() if oldest_dt is not None else None,
+        "newest_feed_published": newest_dt.isoformat() if newest_dt is not None else None,
+    }
 
-    try:
-        resp = requests.get(rss_url, headers=headers, timeout=10)
-        if resp.status_code == 200:
-            root = ET.fromstring(resp.content)
-            entries = root.findall("{http://www.w3.org/2005/Atom}entry")
-            for entry in entries:
-                title = entry.find("{http://www.w3.org/2005/Atom}title").text or ""
-                link = entry.find("{http://www.w3.org/2005/Atom}link").attrib.get("href", "")
-                published_str = entry.find("{http://www.w3.org/2005/Atom}published").text or ""
 
-                if "/shorts/" in link:
-                    continue
-
-                try:
-                    pub_date = datetime.datetime.fromisoformat(published_str)
-                except ValueError:
-                    pub_date = datetime.datetime.now(datetime.timezone.utc)
-
-                if pub_date >= cutoff_date:
-                    vid = extract_video_id(link)
-                    videos.append({
-                        "video_id": vid,
-                        "title": title,
-                        "link": link,
-                        "published": published_str[:10]
-                    })
-            if videos:
-                return videos
-    except Exception as e:
-        print(f"Notice: RSS feed fetch failed ({e}). Falling back to web channel scraper...")
-
-    # Fallback: Web page scraper
-    web_url = "https://www.youtube.com/@investorsbusinessdaily/videos"
-    try:
-        resp = requests.get(web_url, headers=headers, timeout=10)
-        resp.raise_for_status()
-        vids = re.findall(r'\"videoId\":\"([a-zA-Z0-9_-]{11})\"', resp.text)
-        seen = set()
-        for vid in vids:
-            if vid not in seen:
-                seen.add(vid)
-                videos.append({
-                    "video_id": vid,
-                    "title": f"IBD Video {vid}",
-                    "link": f"https://www.youtube.com/watch?v={vid}",
-                    "published": datetime.date.today().strftime("%Y-%m-%d")
-                })
-                if len(videos) >= 5: # Limit to top 5 recent videos for fallback scan
-                    break
-    except Exception as err:
-        print(f"Error scraping web channel page: {err}")
-
-    return videos
+def fetch_ibd_recent_videos(days: int = 7) -> list[dict]:
+    """Fetch dated matching entries; discovery errors are never an empty week."""
+    return fetch_ibd_recent_videos_with_metadata(days=days)["videos"]
 
 
 def get_transcript_text(video_id: str) -> tuple[str, str]:
     """
-    Fetch transcript using 3-tier fallback.
+    Fetch transcript using youtube-transcript-api; fail if captions are unavailable.
     Returns (transcript_text, method_used).
     """
     # Tier 1: youtube-transcript-api
@@ -102,38 +85,21 @@ def get_transcript_text(video_id: str) -> tuple[str, str]:
         api = YouTubeTranscriptApi()
         transcript = api.fetch(video_id)
         text_lines = [item.text for item in transcript]
-        return " ".join(text_lines), "youtube-transcript-api (Tier 1)"
+        text = " ".join(text_lines)
+        if not text.strip():
+            raise ValueError("Empty captions")
+        return text, "youtube-transcript-api"
     except Exception as e:
-        tier1_error = str(e)
-
-    # Tier 2: yt-dlp fallback if installed
-    try:
-        import subprocess
-        cmd = [
-            "yt-dlp",
-            "--write-auto-sub",
-            "--sub-lang", "en",
-            "--skip-download",
-            "--print", "%(subtitles)s",
-            f"https://www.youtube.com/watch?v={video_id}"
-        ]
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
-        if result.returncode == 0 and result.stdout:
-            return result.stdout.strip(), "yt-dlp (Tier 2)"
-    except Exception:
-        pass
-
-    # Tier 3: Fallback notice
-    return (
-        f"[TRANSCRIPT UNAVAILABLE via Scraper: {tier1_error}. Audio transcription required]",
-        "Failed / Requires Tier 3 Audio S2T"
-    )
+        raise RuntimeError(f"Transcript unavailable for {video_id}") from e
 
 
 def process_transcripts(video_list: list[dict], output_path: str):
     """Fetch transcripts for a list of video dicts and write aggregated file."""
-    os.makedirs(os.path.dirname(output_path), exist_ok=True)
+    os.makedirs(os.path.dirname(output_path) or ".", exist_ok=True)
+    if os.path.exists(output_path):
+        os.unlink(output_path)
     aggregated_blocks = []
+    transcripts = []
 
     print(f"Processing transcripts for {len(video_list)} videos...")
     for idx, vid in enumerate(video_list, 1):
@@ -144,6 +110,9 @@ def process_transcripts(video_list: list[dict], output_path: str):
 
         print(f"[{idx}/{len(video_list)}] Fetching transcript for: {title} ({v_id})...")
         text, method = get_transcript_text(v_id)
+        if not isinstance(text, str) or not text.strip():
+            raise RuntimeError(f"Empty transcript for {v_id}")
+        transcripts.append(text)
 
         block = (
             f"==================================================\n"
@@ -162,6 +131,7 @@ def process_transcripts(video_list: list[dict], output_path: str):
 
     print(f"\nSUCCESS: Aggregated transcript written to {output_path}")
     print(f"Total Output Length: {len(full_output)} characters across {len(video_list)} video(s).")
+    return transcripts
 
 
 def main():
@@ -169,8 +139,10 @@ def main():
     parser.add_argument("--url", "--urls", type=str, help="Comma-separated YouTube URLs or Video IDs")
     parser.add_argument("--auto-ibd", action="store_true", help="Auto-fetch recent videos from IBD YouTube channel")
     parser.add_argument("--days", type=int, default=7, help="Number of days to look back for --auto-ibd (default: 7)")
-    parser.add_argument("--out", type=str, default=DEFAULT_SCRATCH_PATH, help=f"Output transcript path (default: {DEFAULT_SCRATCH_PATH})")
+    parser.add_argument("--out", type=str, help="Explicit aggregate output path")
     parser.add_argument("--test", action="store_true", help="Run quick self-test")
+    parser.add_argument("--manifest", help="Explicit manifest output path")
+    parser.add_argument("--run-id", help="Run identity")
 
     args = parser.parse_args()
 
@@ -181,14 +153,16 @@ def main():
         print("Self-test passed!")
         sys.exit(0)
 
+    if not args.out or not args.manifest or not args.run_id or not re.fullmatch(r'[A-Za-z0-9_-]+', args.run_id):
+        parser.error('--out, --manifest and a valid --run-id are required')
+    if Path(args.out).resolve() == Path(args.manifest).resolve():
+        parser.error('Output and manifest must be different files')
+    for path in (Path(args.out), Path(args.manifest)):
+        path.unlink(missing_ok=True)
     video_list = []
 
     if args.url:
-        urls = [u.strip() for u in args.url.split(",") if u.strip()]
-        for u in urls:
-            v_id = extract_video_id(u)
-            video_list.append({"video_id": v_id, "title": f"User Video {v_id}", "link": f"https://www.youtube.com/watch?v={v_id}"})
-
+        parser.error('Undated URL acquisition is unsupported; use dated IBD discovery')
     elif args.auto_ibd:
         print(f"Scanning IBD YouTube channel (UC5fZv7bPcF5j2RsfO-9OiLA) for videos in last {args.days} days...")
         video_list = fetch_ibd_recent_videos(days=args.days)
@@ -198,11 +172,15 @@ def main():
         parser.print_help()
         sys.exit(1)
 
-    if not video_list:
-        print("No videos found to process.")
-        sys.exit(0)
-
-    process_transcripts(video_list, args.out)
+    transcripts = process_transcripts(video_list, args.out)
+    manifest_path = Path(args.manifest)
+    manifest_path.parent.mkdir(parents=True, exist_ok=True)
+    videos = []
+    for video, text in zip(video_list, transcripts):
+        transcript_path = manifest_path.parent / (args.run_id + '-' + video['video_id'] + '.txt')
+        transcript_path.write_text(text, encoding='utf-8')
+        videos.append({**video, 'transcript_path': str(transcript_path.resolve())})
+    manifest_path.write_text(json.dumps({'run_id': args.run_id, 'videos': videos}), encoding='utf-8')
 
 
 if __name__ == "__main__":

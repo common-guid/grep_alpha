@@ -10,6 +10,7 @@ import datetime
 import os
 import shutil
 import sys
+import tempfile
 import yaml
 
 DEFAULT_EXTRACTED_PATH = "update_pipeline/scratch/extracted_tickers.yaml"
@@ -103,8 +104,8 @@ def merge_ticker_entry(existing_ticker: dict, extracted_ticker: dict) -> dict:
     today = datetime.date.today().strftime("%Y-%m-%d")
 
     # Merge thesis
-    existing_thesis = str(existing_ticker.get("thesis", "")).strip()
-    new_thesis = str(extracted_ticker.get("thesis", "")).strip()
+    existing_thesis = existing_ticker.get("thesis") or ""
+    new_thesis = (extracted_ticker.get("thesis") or "").strip()
 
     final_thesis = existing_thesis
     if new_thesis:
@@ -125,22 +126,38 @@ def merge_ticker_entry(existing_ticker: dict, extracted_ticker: dict) -> dict:
         final_tags != existing_ticker.get("tags", "")):
         date_val = today
 
-    merged = {
-        "symbol": symbol,
-        "status": status,
-        "target_entry": target_entry,
-        "thesis": final_thesis,
-        "tags": final_tags,
-        "date": date_val
-    }
-    # `added` is the frozen first-seen date: carry it over, never set or change it here.
-    if existing_ticker.get("added"):
-        merged["added"] = existing_ticker["added"]
+    merged = existing_ticker.copy()
+    if final_thesis != existing_thesis:
+        merged["thesis"] = final_thesis
+    if final_tags != existing_ticker.get("tags", ""):
+        merged["tags"] = final_tags
+    if merged != existing_ticker:
+        merged["date"] = date_val
     return merged
+
+
+def _validate_tickers(tickers):
+    if not isinstance(tickers, list):
+        raise ValueError("Expected a ticker list")
+    seen = set()
+    for ticker in tickers:
+        if not isinstance(ticker, dict) or not isinstance(ticker.get("symbol"), str) or not ticker["symbol"].strip():
+            raise ValueError("Invalid ticker record")
+        symbol = ticker["symbol"].upper()
+        if symbol in seen:
+            raise ValueError("Duplicate ticker symbol")
+        seen.add(symbol)
+        for field in ("thesis", "tags"):
+            if field in ticker and ticker[field] is not None and not isinstance(ticker[field], str):
+                raise ValueError("Invalid ticker field")
 
 
 def merge_flipcharts_watchlist(existing_data: list, extracted_data: dict) -> list:
     """Merge into FlipCharts watchlist (list of ticker objects)."""
+    _validate_tickers(existing_data)
+    if not isinstance(extracted_data, dict) or "tickers" not in extracted_data:
+        raise ValueError("Invalid extraction")
+    _validate_tickers(extracted_data["tickers"])
     existing_map = {}
     if isinstance(existing_data, list):
         for item in existing_data:
@@ -188,16 +205,15 @@ def merge_flipcharts_watchlist(existing_data: list, extracted_data: dict) -> lis
 
 def merge_grep_alpha_watchlist(existing_data: dict, extracted_data: dict) -> dict:
     """Merge into grep_alpha IDB top 50 watchlist (dict with name, updated, tickers)."""
-    today_str = datetime.date.today().strftime("%Y-%m-%d")
-    existing_tickers = existing_data.get("tickers", []) if isinstance(existing_data, dict) else []
-
+    if not isinstance(existing_data, dict) or "tickers" not in existing_data:
+        raise ValueError("Invalid grep_alpha watchlist")
+    existing_tickers = existing_data["tickers"]
     merged_tickers = merge_flipcharts_watchlist(existing_tickers, extracted_data)
-
-    return {
-        "name": existing_data.get("name", "ibd top 50") if isinstance(existing_data, dict) else "ibd top 50",
-        "updated": today_str,
-        "tickers": merged_tickers
-    }
+    result = existing_data.copy()
+    if merged_tickers != existing_tickers:
+        result["tickers"] = merged_tickers
+        result["updated"] = datetime.date.today().isoformat()
+    return result
 
 
 def new_tickers_dict_by_symbol(tickers_list: list) -> dict:
@@ -250,19 +266,28 @@ def main():
 
     if args.dry_run:
         print("\n[DRY RUN] No files written or backed up.")
+    elif flipcharts_merged == flipcharts_existing and grep_alpha_merged == grep_alpha_existing:
+        print("No changes; original bytes preserved.")
     else:
-        print("\nCreating backups...")
-        backup_dir = create_backups([args.flipcharts_path, args.grep_alpha_path], args.backups_dir)
-        print(f"Saved backups to {backup_dir}")
-
-        print("Writing merged watchlists...")
-        save_yaml(flipcharts_merged, args.flipcharts_path)
-        print(f"Updated FlipCharts watchlist -> {args.flipcharts_path}")
-
-        save_yaml(grep_alpha_merged, args.grep_alpha_path)
-        print(f"Updated grep_alpha watchlist -> {args.grep_alpha_path}")
-
-        print("\nSUCCESS: All watchlists updated cleanly!")
+        candidates = []
+        try:
+            for path, data, existing in ((args.flipcharts_path, flipcharts_merged, flipcharts_existing),
+                                         (args.grep_alpha_path, grep_alpha_merged, grep_alpha_existing)):
+                if data == existing:
+                    continue
+                with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=os.path.dirname(os.path.abspath(path)), delete=False) as out:
+                    candidates.append((out.name, path))
+                    yaml.safe_dump(data, out, sort_keys=False)
+                if load_yaml(candidates[-1][0]) != data:
+                    raise ValueError("Candidate YAML failed read-back")
+            create_backups([args.flipcharts_path, args.grep_alpha_path], args.backups_dir)
+            for candidate, path in candidates:
+                os.replace(candidate, path)
+            print("Watchlists updated; both candidate documents validated.")
+        finally:
+            for candidate, _ in candidates:
+                if os.path.exists(candidate):
+                    os.unlink(candidate)
 
 
 if __name__ == "__main__":
