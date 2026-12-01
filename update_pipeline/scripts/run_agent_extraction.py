@@ -1,165 +1,89 @@
 #!/usr/bin/env python3
-"""
-run_agent_extraction.py
-Extractor module for Watchlist Automation Pipeline.
-Passes video transcripts + tag taxonomy rules to Gemini / Antigravity Agent to produce structured YAML watchlist data.
-"""
-
+"""Validate externally extracted, source-backed JSON and format merger input."""
 import argparse
 import datetime
 import json
-import os
-import sys
+import re
+from pathlib import Path
+
 import yaml
-import requests
-
-DEFAULT_TRANSCRIPT_PATH = "update_pipeline/scratch/transcripts_weekly.txt"
-DEFAULT_TAGS_PATH = "available-tags.md"
-DEFAULT_OUTPUT_PATH = "update_pipeline/scratch/extracted_tickers.yaml"
 
 
-def load_file(path: str) -> str:
-    """Read and return content of a text file."""
-    if not os.path.exists(path):
-        raise FileNotFoundError(f"File not found: {path}")
-    with open(path, "r", encoding="utf-8") as f:
-        return f.read()
+def _keys(value, keys):
+    if not isinstance(value, dict) or set(value) != set(keys):
+        raise ValueError('Invalid object keys')
 
 
-def call_gemini_extraction(transcript_text: str, tags_guidelines: str) -> list[dict]:
-    """Call Gemini API with structured prompt to extract tickers, tags, and theses."""
-    api_key = os.environ.get("GEMINI_API_KEY")
-    if not api_key:
-        raise ValueError("GEMINI_API_KEY environment variable is missing.")
-
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={api_key}"
-
-    # Keep prompt focused and concise for high response speed
-    max_chars = 200000
-    if len(transcript_text) > max_chars:
-        print(f"Truncating transcript from {len(transcript_text)} to {max_chars} chars for fast processing...")
-        transcript_text = transcript_text[:max_chars]
-
-    prompt = f"""
-You are an expert institutional financial analyst. Your task is to analyze the provided YouTube transcripts from Investor's Business Daily (IBD) and extract all stock tickers discussed, along with their business tags and investment theses.
-
---- AVAILABLE TAG TAXONOMY ---
-{tags_guidelines}
-
---- OUTPUT CONSTRAINTS ---
-Return a JSON array of ticker objects. Each object MUST adhere strictly to the following schema:
-- symbol: The uppercase ticker symbol (e.g. "NVDA", "AAPL", "CAVA").
-- status: Always "watching"
-- target_entry: Always null
-- tags: A comma-separated string containing AT LEAST TWO tags. You MUST pick tags ONLY from the taxonomy list provided above — never invent tags or use general business keywords. Pick the closest matches; if no taxonomy tag fits the business, use exactly "Unknown_Sector" and explain the business in the thesis. (e.g. "Big_Tech, Software, AI_Adjacent").
-- thesis:
-  - If, and ONLY IF, the video context or your institutional knowledge provides a specific, data-driven investment thesis explaining why this ticker is in focus / likely to outperform, enter that thesis here.
-  - Otherwise, you MUST leave this as an empty string ("").
-
---- INPUT TRANSCRIPTS ---
-{transcript_text}
-
-Return ONLY valid JSON matching the array of ticker objects. No markdown formatting outside JSON.
-"""
-
-    payload = {
-        "contents": [{"parts": [{"text": prompt}]}],
-        "generationConfig": {
-            "responseMimeType": "application/json",
-            "temperature": 0.2
-        }
-    }
-
-    max_retries = 3
-    timeout_seconds = 180
-
-    for attempt in range(1, max_retries + 1):
-        try:
-            print(f"Calling Gemini API (Attempt {attempt}/{max_retries}, timeout={timeout_seconds}s)...")
-            resp = requests.post(url, json=payload, timeout=timeout_seconds)
-            resp.raise_for_status()
-
-            result = resp.json()
-            raw_json_str = result["candidates"][0]["content"]["parts"][0]["text"]
-            tickers = json.loads(raw_json_str)
-            return tickers
-        except (requests.exceptions.ReadTimeout, requests.exceptions.RequestException) as err:
-            print(f"Warning: Gemini API request attempt {attempt} failed: {err}")
-            if attempt == max_retries:
-                raise err
-
-    raise RuntimeError("Failed to extract tickers from Gemini API after retries.")
-
-
-def validate_and_format_watchlist(tickers_raw: list[dict]) -> dict:
-    """Validate extracted tickers and build standard watchlist dictionary."""
-    today_str = datetime.date.today().strftime("%Y-%m-%d")
-    validated_tickers = []
-    seen_symbols = set()
-
-    for item in tickers_raw:
-        sym = str(item.get("symbol", "")).strip().upper()
-        if not sym or sym in seen_symbols:
-            continue
-        seen_symbols.add(sym)
-
-        tags = item.get("tags", "")
-        if isinstance(tags, list):
-            tags = ", ".join(tags)
-
-        ticker_obj = {
-            "symbol": sym,
-            "status": "watching",
-            "target_entry": None,
-            "thesis": str(item.get("thesis", "")).strip(),
-            "tags": str(tags).strip(),
-            "date": today_str
-        }
-        validated_tickers.append(ticker_obj)
-
-    # Sort alphabetically by symbol
-    validated_tickers.sort(key=lambda x: x["symbol"])
-
-    watchlist = {
-        "name": "ibd top 50",
-        "updated": today_str,
-        "tickers": validated_tickers
-    }
-    return watchlist
+def validate_and_format_watchlist(payload, manifest, tags_file):
+    _keys(payload, ('run_id', 'videos_reviewed', 'tickers'))
+    if not isinstance(manifest, dict) or not isinstance(manifest.get('run_id'), str) or not manifest['run_id']:
+        raise ValueError('Invalid manifest run ID')
+    if payload['run_id'] != manifest['run_id']:
+        raise ValueError('Run ID mismatch')
+    videos = manifest.get('videos')
+    if not isinstance(videos, list):
+        raise ValueError('Invalid manifest videos')
+    transcripts = {}
+    for video in videos:
+        if not isinstance(video, dict) or not isinstance(video.get('video_id'), str) or not re.fullmatch(r'[A-Za-z0-9_-]{11}', video['video_id']):
+            raise ValueError('Invalid manifest video')
+        vid = video['video_id']
+        if vid in transcripts or not isinstance(video.get('transcript_path'), str):
+            raise ValueError('Duplicate video or missing transcript')
+        transcripts[vid] = Path(video['transcript_path']).read_text(encoding='utf-8')
+        if not transcripts[vid].strip():
+            raise ValueError('Empty transcript')
+    reviewed = payload['videos_reviewed']
+    if not isinstance(reviewed, list) or any(not isinstance(v, str) for v in reviewed) or len(set(reviewed)) != len(reviewed) or set(reviewed) != set(transcripts):
+        raise ValueError('Incomplete reviewed videos')
+    allowed, tier3 = set(), set()
+    in_tier3 = False
+    for line in Path(tags_file).read_text(encoding='utf-8').splitlines():
+        if line.startswith('## '):
+            in_tier3 = line.startswith('## Tier 3')
+        elif ' - ' in line and not line.startswith('#'):
+            tag = line.split(' - ', 1)[0].strip()
+            allowed.add(tag)
+            if in_tier3:
+                tier3.add(tag)
+    if not allowed or not tier3:
+        raise ValueError('Invalid taxonomy')
+    tickers = payload['tickers']
+    if not isinstance(tickers, list) or (transcripts and not tickers):
+        raise ValueError('Empty or invalid extraction')
+    today = datetime.date.today().isoformat()
+    result, seen = [], set()
+    for item in tickers:
+        _keys(item, ('symbol', 'tags', 'thesis', 'evidence'))
+        symbol, tags, thesis, evidence = (item[k] for k in ('symbol', 'tags', 'thesis', 'evidence'))
+        if not isinstance(symbol, str) or not re.fullmatch(r'[A-Z]+(?:[.-][A-Z]+)?', symbol) or symbol in seen:
+            raise ValueError('Invalid or duplicate symbol')
+        seen.add(symbol)
+        if not isinstance(tags, list) or any(not isinstance(tag, str) for tag in tags) or not 1 <= len(tags) <= 5 or len(set(tags)) != len(tags) or not set(tags) <= allowed or len(set(tags) & tier3) > 1 or ('Unknown_Sector' in tags and len(tags) != 1):
+            raise ValueError('Invalid tags')
+        if not isinstance(thesis, str) or not isinstance(evidence, list) or not evidence:
+            raise ValueError('Invalid thesis or evidence')
+        for source in evidence:
+            _keys(source, ('video_id', 'quote'))
+            vid, quote = source['video_id'], source['quote']
+            if not isinstance(vid, str) or vid not in transcripts or not isinstance(quote, str) or not quote.strip() or quote not in transcripts[vid]:
+                raise ValueError('Unverified source quote')
+        result.append({'symbol': symbol, 'status': 'watching', 'target_entry': None,
+                       'thesis': thesis, 'tags': ', '.join(tags), 'date': today})
+    result.sort(key=lambda ticker: ticker['symbol'])
+    return {'name': 'ibd top 50', 'updated': today, 'tickers': result}
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Extract tickers and theses from video transcripts")
-    parser.add_argument("--input", type=str, default=DEFAULT_TRANSCRIPT_PATH, help=f"Path to input transcripts (default: {DEFAULT_TRANSCRIPT_PATH})")
-    parser.add_argument("--tags-file", type=str, default=DEFAULT_TAGS_PATH, help=f"Path to available-tags.md (default: {DEFAULT_TAGS_PATH})")
-    parser.add_argument("--out", type=str, default=DEFAULT_OUTPUT_PATH, help=f"Output YAML path (default: {DEFAULT_OUTPUT_PATH})")
-    parser.add_argument("--dry-run", action="store_true", help="Print extracted YAML to stdout without writing to file")
-
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ('input-json', 'manifest', 'tags-file', 'out'):
+        parser.add_argument('--' + name, required=True)
     args = parser.parse_args()
-
-    print(f"Loading transcripts from: {args.input}")
-    transcript_text = load_file(args.input)
-
-    print(f"Loading tag guidelines from: {args.tags_file}")
-    tags_guidelines = load_file(args.tags_file) if os.path.exists(args.tags_file) else "Big_Tech, Software, AI_Adjacent, Bio, Pharma, Semi-IDM, Semi-Fabless, Network"
-
-    print("Calling Gemini extraction agent...")
-    raw_tickers = call_gemini_extraction(transcript_text, tags_guidelines)
-    print(f"Successfully extracted {len(raw_tickers)} raw ticker candidates.")
-
-    watchlist = validate_and_format_watchlist(raw_tickers)
-    yaml_output = yaml.dump(watchlist, sort_keys=False, default_flow_style=False)
-
-    if args.dry_run:
-        print("\n--- DRY RUN OUTPUT ---")
-        print(yaml_output[:1000])
-        print(f"... ({len(watchlist['tickers'])} total tickers)")
-    else:
-        os.makedirs(os.path.dirname(args.out), exist_ok=True)
-        with open(args.out, "w", encoding="utf-8") as f:
-            f.write(yaml_output)
-        print(f"\nSUCCESS: Extracted YAML saved to {args.out}")
+    payload = json.loads(Path(args.input_json).read_text(encoding='utf-8'))
+    manifest = json.loads(Path(args.manifest).read_text(encoding='utf-8'))
+    formatted = validate_and_format_watchlist(payload, manifest, args.tags_file)
+    Path(args.out).write_text(yaml.safe_dump(formatted, sort_keys=False), encoding='utf-8')
 
 
-if __name__ == "__main__":
+if __name__ == '__main__':
     main()

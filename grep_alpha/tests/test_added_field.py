@@ -80,3 +80,74 @@ def test_legacy_core_holding_status_maps_to_watching():
     assert TickerUpdate(status="core_holding").status == "watching"
     assert TickerUpdate(status="trimmed").status == "trimmed"
     assert TickerUpdate().status is None
+
+
+def test_preserves_extra_fields_thesis_prefix_and_noop():
+    existing = [{'symbol': 'AAPL', 'status': 'held', 'thesis': ' old thesis  ',
+                 'tags': 'Big_Tech', 'date': '2020-01-01', 'custom': {'x': 1}}]
+    extracted = {'tickers': [{'symbol': 'AAPL', 'thesis': 'fresh', 'tags': 'Big_Tech'}]}
+    first = mw.merge_flipcharts_watchlist(existing, extracted)
+    assert first[0]['custom'] == {'x': 1}
+    assert first[0]['thesis'].startswith(existing[0]['thesis'])
+    assert mw.merge_flipcharts_watchlist(first, extracted) == first
+    doc = {'name': 'test', 'updated': '2020-01-01', 'custom': 42, 'tickers': first}
+    assert mw.merge_grep_alpha_watchlist(doc, extracted) == doc
+
+
+def test_corrupt_existing_inputs_rejected():
+    import pytest
+    extracted = {'tickers': []}
+    for data in (None, {}, [{'symbol': 'AAPL'}, {'symbol': 'aapl'}], [{}]):
+        with pytest.raises(ValueError):
+            mw.merge_flipcharts_watchlist(data, extracted)
+
+
+def test_cli_noop_and_candidate_failure_leave_originals(tmp_path, monkeypatch):
+    import sys
+    import pytest
+    import yaml
+    flip = tmp_path / 'flip.yaml'
+    other = tmp_path / 'idb.yaml'
+    extracted = tmp_path / 'extracted.yaml'
+    flip.write_text('# preserve formatting\n- symbol: AAPL\n  thesis: old\n  tags: Big_Tech\n')
+    other.write_text('name: test\nupdated: old\ntickers:\n- symbol: AAPL\n  thesis: old\n  tags: Big_Tech\n')
+    extracted.write_text(yaml.safe_dump({'tickers': [{'symbol': 'AAPL', 'thesis': '', 'tags': 'Big_Tech'}]}))
+    before = (flip.read_bytes(), other.read_bytes())
+    monkeypatch.setattr(sys, 'argv', ['merge', '--extracted', str(extracted), '--flipcharts-path', str(flip), '--grep-alpha-path', str(other), '--backups-dir', str(tmp_path / 'backups')])
+    mw.main()
+    assert (flip.read_bytes(), other.read_bytes()) == before
+    other.write_text('tickers: [broken')
+    with pytest.raises(Exception):
+        mw.main()
+    assert flip.read_bytes() == before[0]
+    other.unlink()
+    with pytest.raises(ValueError):
+        mw.main()
+    assert flip.read_bytes() == before[0]
+    other.write_text('name: test\ntickers:\n- symbol: AAPL\n- symbol: aapl\n')
+    with pytest.raises(ValueError):
+        mw.main()
+    assert flip.read_bytes() == before[0]
+
+
+def test_candidate_write_failure_does_not_replace_originals(tmp_path, monkeypatch):
+    import sys
+    import pytest
+    import yaml
+    flip, other, extracted = (tmp_path / n for n in ('flip.yaml', 'other.yaml', 'extracted.yaml'))
+    flip.write_text('[]\n')
+    other.write_text('name: test\ntickers: []\n')
+    extracted.write_text(yaml.safe_dump({'tickers': [{'symbol': 'AAPL', 'tags': 'Big_Tech', 'thesis': 'new'}]}))
+    before = flip.read_bytes(), other.read_bytes()
+    monkeypatch.setattr(sys, 'argv', ['merge', '--extracted', str(extracted), '--flipcharts-path', str(flip), '--grep-alpha-path', str(other), '--backups-dir', str(tmp_path / 'backups')])
+    original = mw.tempfile.NamedTemporaryFile
+    calls = []
+    def fail_second(*args, **kwargs):
+        calls.append(1)
+        if len(calls) == 2:
+            raise OSError('fixture write failure')
+        return original(*args, **kwargs)
+    monkeypatch.setattr(mw.tempfile, 'NamedTemporaryFile', fail_second)
+    with pytest.raises(OSError):
+        mw.main()
+    assert (flip.read_bytes(), other.read_bytes()) == before
