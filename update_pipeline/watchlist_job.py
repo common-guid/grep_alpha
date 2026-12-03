@@ -1349,6 +1349,10 @@ def prepare(config: JobConfig, *, days: Optional[int] = None) -> Dict[str, Any]:
         }
         atomic_write_json(evidence_dir / "discovery_metadata.json", discovery_metadata, mode=0o600)
 
+        # Load & validate any durable deferred upcoming broadcasts (refuse corrupt state immediately)
+        deferred_upcoming = _load_deferred_upcoming(config.state_dir)
+        deferred_source_ids: Set[str] = set(deferred_upcoming.keys())
+
         # Validate every discovered entry strictly (dated, unique 11-char video_id, within window)
         validated_videos: List[Dict[str, Any]] = []
         seen_vids: Set[str] = set()
@@ -1376,15 +1380,44 @@ def prepare(config: JobConfig, *, days: Optional[int] = None) -> Dict[str, Any]:
                 }
             )
 
-        # 7. Fetch captions for all eligible videos; partial caption failure blocks cleanly
+        # Re-enter any durably deferred upcoming broadcasts absent from current feed/window
+        for vid, d_entry in deferred_upcoming.items():
+            if vid not in seen_vids:
+                seen_vids.add(vid)
+                validated_videos.append(
+                    {
+                        "video_id": vid,
+                        "title": d_entry["title"],
+                        "published": d_entry["published"],
+                        "link": d_entry["link"],
+                    }
+                )
+
+        # 7. Fetch captions for all eligible videos; positively upcoming broadcasts are deferred,
+        # while all ordinary/unknown caption failures still block cleanly.
         caption_fn = config.fetch_caption or fetch_mod.get_transcript_text
         manifest_videos: List[Dict[str, Any]] = []
+        deferred_this_run: List[Dict[str, Any]] = []
         omitted: List[str] = []
         for vid_entry in validated_videos:
             vid = vid_entry["video_id"]
             try:
                 text, method = caption_fn(vid)
-            except Exception:
+            except Exception as exc:
+                if getattr(exc, "is_upcoming_broadcast", False) is True:
+                    deferred_this_run.append(
+                        {
+                            "video_id": vid,
+                            "title": vid_entry["title"],
+                            "published": vid_entry["published"],
+                            "link": vid_entry["link"],
+                            "deferral_reason": "UPCOMING_LIVE_EVENT",
+                            "failure_category": "VideoUnplayable.upcoming_live_event",
+                            "deferred_at": now.isoformat(),
+                            "source_run_id": run_id,
+                        }
+                    )
+                    continue
                 omitted.append(vid)
                 continue
             if not isinstance(text, str) or not text.strip():
@@ -1403,11 +1436,39 @@ def prepare(config: JobConfig, *, days: Optional[int] = None) -> Dict[str, Any]:
             )
 
         if omitted:
+            if deferred_this_run:
+                atomic_write_json(
+                    evidence_dir / "deferred_upcoming.json",
+                    {
+                        "run_id": run_id,
+                        "deferred_videos": deferred_this_run,
+                        "resolved_deferred_video_ids": [],
+                    },
+                    mode=0o600,
+                )
+                with state_lock(config.state_dir, timeout_sec=config.lock_timeout_sec):
+                    _update_deferred_upcoming(
+                        config.state_dir,
+                        {"deferred_videos": deferred_this_run, "resolved_deferred_video_ids": []},
+                    )
             raise WatchlistJobError(
                 "PARTIAL_CAPTION_FAILURE",
                 "One or more eligible videos lacked captions",
                 {"run_id": run_id, "omitted_video_ids": omitted},
             )
+
+        resolved_deferred_ids = sorted(
+            v["video_id"] for v in manifest_videos if v["video_id"] in deferred_source_ids
+        )
+        atomic_write_json(
+            evidence_dir / "deferred_upcoming.json",
+            {
+                "run_id": run_id,
+                "deferred_videos": deferred_this_run,
+                "resolved_deferred_video_ids": resolved_deferred_ids,
+            },
+            mode=0o600,
+        )
 
         # 8. Write explicit fresh manifest (even when empty!)
         manifest_path = inputs_dir / "manifest.json"
@@ -1445,6 +1506,8 @@ def prepare(config: JobConfig, *, days: Optional[int] = None) -> Dict[str, Any]:
             "code_identities": code_ids,
             "schema_sha256": schema_sha256,
             "discovery_metadata": discovery_metadata,
+            "deferred_videos": deferred_this_run,
+            "resolved_deferred_video_ids": resolved_deferred_ids,
         }
 
         with state_lock(config.state_dir, timeout_sec=config.lock_timeout_sec):
@@ -2848,6 +2911,81 @@ def _verify_pr_readback(
     return pr_number, clean_url, pr_state, sorted(pr_files)
 
 
+def _load_deferred_upcoming(state_dir: Path) -> Dict[str, Dict[str, Any]]:
+    """Load and strictly validate durable deferred upcoming broadcasts; refuse corrupt state."""
+    path = state_dir / "deferred_upcoming.json"
+    if not path.exists():
+        return {}
+    raw = read_json_safe(path, state_dir, error_code="CORRUPT_DEFERRED_UPCOMING_STATE")
+    if raw.get("version") != 1 or not isinstance(raw.get("videos"), list):
+        raise WatchlistJobError(
+            "CORRUPT_DEFERRED_UPCOMING_STATE",
+            "deferred_upcoming.json has invalid version or shape",
+        )
+    out: Dict[str, Dict[str, Any]] = {}
+    for item in raw["videos"]:
+        if not isinstance(item, dict):
+            raise WatchlistJobError("CORRUPT_DEFERRED_UPCOMING_STATE", "Invalid deferred entry")
+        vid = item.get("video_id")
+        title = item.get("title")
+        published = item.get("published")
+        link = item.get("link")
+        reason = item.get("deferral_reason")
+        if (
+            not isinstance(vid, str)
+            or not VIDEO_ID_RE.fullmatch(vid)
+            or vid in out
+            or not isinstance(title, str)
+            or not title.strip()
+            or not isinstance(published, str)
+            or not isinstance(link, str)
+            or reason != "UPCOMING_LIVE_EVENT"
+        ):
+            raise WatchlistJobError("CORRUPT_DEFERRED_UPCOMING_STATE", "Malformed deferred video record")
+        try:
+            pub_iso = _parse_utc_iso(published).isoformat()
+        except Exception as exc:
+            raise WatchlistJobError("CORRUPT_DEFERRED_UPCOMING_STATE", "Invalid deferred published timestamp") from exc
+        out[vid] = {**item, "published": pub_iso}
+    return out
+
+
+def _update_deferred_upcoming(state_dir: Path, run_data: Dict[str, Any]) -> None:
+    """Atomically remove resolved deferred videos and upsert newly deferred upcoming videos."""
+    deferred_new = run_data.get("deferred_videos") or []
+    resolved_ids = set(run_data.get("resolved_deferred_video_ids") or [])
+    if not deferred_new and not resolved_ids:
+        return
+    current = _load_deferred_upcoming(state_dir)
+    for vid in resolved_ids:
+        current.pop(vid, None)
+    for item in deferred_new:
+        vid = item["video_id"]
+        prev = current.get(vid)
+        current[vid] = {
+            "video_id": vid,
+            "title": item["title"],
+            "published": item["published"],
+            "link": item["link"],
+            "deferral_reason": "UPCOMING_LIVE_EVENT",
+            "first_deferred_at": prev["first_deferred_at"] if prev and "first_deferred_at" in prev else item["deferred_at"],
+            "last_deferred_at": item["deferred_at"],
+            "source_run_id": item["source_run_id"],
+        }
+    atomic_write_json(
+        state_dir / "deferred_upcoming.json",
+        {"version": 1, "videos": [current[k] for k in sorted(current.keys())]},
+        mode=0o600,
+    )
+    verified = _load_deferred_upcoming(state_dir)
+    for item in deferred_new:
+        if item["video_id"] not in verified:
+            raise WatchlistJobError("DEFERRED_STATE_WRITE_UNVERIFIED", "Deferred upcoming read-back mismatch")
+    for vid in resolved_ids:
+        if vid in verified and not any(item["video_id"] == vid for item in deferred_new):
+            raise WatchlistJobError("DEFERRED_STATE_WRITE_UNVERIFIED", "Resolved deferred video still present")
+
+
 def _advance_coverage(
     state_dir: Path,
     run_data: Dict[str, Any],
@@ -2901,6 +3039,7 @@ def _ensure_coverage_advanced(
         if isinstance(cur_end, str):
             cur_dt = _parse_utc_iso(cur_end)
             if cur_run == run_id and cur_end == target_end:
+                _update_deferred_upcoming(state_dir, run_data)
                 return True
             if cur_run is not None and cur_run != run_id and cur_dt >= target_dt:
                 # A newer or equal run already owns coverage; never regress or overwrite it
@@ -2918,6 +3057,7 @@ def _ensure_coverage_advanced(
     verified = read_json_safe(cov_path, state_dir, error_code="CORRUPT_COVERAGE_STATE")
     if verified.get("last_run_id") != run_id or verified.get("last_covered_until") != target_end:
         raise WatchlistJobError("COVERAGE_WRITE_UNVERIFIED", "Coverage read-back mismatch", {"run_id": run_id})
+    _update_deferred_upcoming(state_dir, run_data)
     return True
 
 

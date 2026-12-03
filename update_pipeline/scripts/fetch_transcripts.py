@@ -15,9 +15,31 @@ import sys
 import xml.etree.ElementTree as ET
 import requests
 from youtube_transcript_api import YouTubeTranscriptApi
+from youtube_transcript_api._errors import VideoUnplayable
 
 IBD_CHANNEL_ID = "UC5fZv7bPcF5j2RsfO-9OiLA"
 DEFAULT_SCRATCH_PATH = "update_pipeline/scratch/transcripts_weekly.txt"
+
+# shortcut: match the English scheduled-live reason; revisit if the upstream reason changes.
+UPCOMING_LIVE_EVENT_RE = re.compile(r"^this live event will begin in\b", re.IGNORECASE)
+
+
+class UpcomingBroadcastError(RuntimeError):
+    """Typed RuntimeError subclass for a positively identified scheduled-not-started broadcast."""
+
+    is_upcoming_broadcast = True
+    failure_category = "UPCOMING_LIVE_EVENT"
+
+    def __init__(self, video_id: str):
+        self.video_id = video_id
+        super().__init__(f"Upcoming broadcast not yet started for {video_id}")
+
+
+def _is_upcoming_broadcast_error(exc: Exception) -> bool:
+    if not isinstance(exc, VideoUnplayable):
+        return False
+    reason = getattr(exc, "reason", None)
+    return isinstance(reason, str) and bool(UPCOMING_LIVE_EVENT_RE.search(reason.strip()))
 
 
 def extract_video_id(url_or_id: str) -> str:
@@ -90,6 +112,8 @@ def get_transcript_text(video_id: str) -> tuple[str, str]:
             raise ValueError("Empty captions")
         return text, "youtube-transcript-api"
     except Exception as e:
+        if _is_upcoming_broadcast_error(e):
+            raise UpcomingBroadcastError(video_id) from e
         raise RuntimeError(f"Transcript unavailable for {video_id}") from e
 
 

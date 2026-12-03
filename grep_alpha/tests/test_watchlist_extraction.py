@@ -220,3 +220,36 @@ def test_root_cli_forwards_valid_extraction(tmp_path):
                              '--backups-dir', str(tmp_path / 'backups')], capture_output=True, text=True)
     assert repeat.returncode == 0, repeat.stderr
     assert (flip.read_bytes(), other.read_bytes()) == before
+
+
+def test_upcoming_broadcast_classification_is_strictly_positive(monkeypatch):
+    import pytest
+    from youtube_transcript_api._errors import VideoUnplayable
+
+    class UpcomingApi:
+        def fetch(self, video_id):
+            raise VideoUnplayable(video_id, "This live event will begin in 119 minutes.", [])
+
+    monkeypatch.setattr(fetch, "YouTubeTranscriptApi", UpcomingApi)
+    with pytest.raises(fetch.UpcomingBroadcastError) as exc_info:
+        fetch.get_transcript_text("ImEbI3588eM")
+    assert isinstance(exc_info.value, RuntimeError)
+    assert getattr(exc_info.value, "is_upcoming_broadcast", False) is True
+    assert getattr(exc_info.value, "failure_category", None) == "UPCOMING_LIVE_EVENT"
+
+    # Negative controls: generic VideoUnplayable, private, in-progress live, unknown errors, empty captions
+    for bad_exc in (
+        VideoUnplayable("abcdefghijk", "Video is private", []),
+        VideoUnplayable("abcdefghijk", "This live stream is currently in progress", []),
+        VideoUnplayable("abcdefghijk", "Video unavailable", []),
+        VideoUnplayable("abcdefghijk", None, []),
+        RuntimeError("This live event will begin in 119 minutes."),
+    ):
+        class BadApi:
+            def fetch(self, video_id, _e=bad_exc):
+                raise _e
+
+        monkeypatch.setattr(fetch, "YouTubeTranscriptApi", BadApi)
+        with pytest.raises(RuntimeError) as neg_info:
+            fetch.get_transcript_text("abcdefghijk")
+        assert not isinstance(neg_info.value, fetch.UpcomingBroadcastError)

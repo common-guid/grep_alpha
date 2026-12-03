@@ -3193,3 +3193,202 @@ def test_f04_rendered_hermes_prompt_drives_empty_noop_canary_and_g4_flows(tmp_pa
     assert not (cfg_n.state_dir / "active_claim.json").exists()
     assert (cfg_n.state_dir / "coverage.json").exists()
     assert not gh_state_n.exists()
+
+
+def test_upcoming_broadcast_deferred_and_reentered_via_real_fetch_path(tmp_path, monkeypatch):
+    """Mixed batch defers positive upcoming broadcast, fails closed on ordinary errors, and re-enters after airing."""
+    from types import SimpleNamespace
+    from youtube_transcript_api._errors import VideoUnplayable
+
+    job = _load_job_module()
+    fetch_mod = job._load_s1_module(ROOT, "update_pipeline/scripts/fetch_transcripts.py", "fetch_transcripts")
+
+    t1 = datetime.datetime(2026, 12, 1, 18, 0, 0, tzinfo=datetime.timezone.utc)
+    completed_vid = _sample_video(t1, video_id="comp1111111")
+    upcoming_vid = {
+        "video_id": "ImEbI3588eM",
+        "title": "Stock Market Today: Live Preview",
+        "published": (t1 - datetime.timedelta(hours=2)).isoformat(),
+        "link": "https://www.youtube.com/watch?v=ImEbI3588eM",
+    }
+
+    # 1. Mixed batch with real default fetch_mod.get_transcript_text (only YouTubeTranscriptApi mocked)
+    class MixedApi:
+        def fetch(self, video_id):
+            if video_id == "ImEbI3588eM":
+                raise VideoUnplayable(video_id, "This live event will begin in 119 minutes.", [])
+            if video_id == "comp1111111":
+                return [SimpleNamespace(text="AAPL broke out on strong demand.")]
+            raise RuntimeError("unexpected")
+
+    monkeypatch.setattr(fetch_mod, "YouTubeTranscriptApi", MixedApi)
+
+    cfg1 = _make_config(job, tmp_path, videos=[completed_vid, upcoming_vid], now=t1)
+    cfg1.fetch_caption = None  # Force real default fetch_mod.get_transcript_text!
+    prep1 = job.prepare(cfg1, days=8)
+    assert prep1["status"] == "PREPARED"
+    assert prep1["video_count"] == 1
+
+    run1_dir = cfg1.state_dir / "runs" / prep1["run_id"]
+    manifest1 = json.loads((run1_dir / "inputs/manifest.json").read_text(encoding="utf-8"))
+    assert [v["video_id"] for v in manifest1["videos"]] == ["comp1111111"]
+    deferred_ev = json.loads((run1_dir / "evidence/deferred_upcoming.json").read_text(encoding="utf-8"))
+    assert len(deferred_ev["deferred_videos"]) == 1
+    assert deferred_ev["deferred_videos"][0]["video_id"] == "ImEbI3588eM"
+    assert deferred_ev["deferred_videos"][0]["deferral_reason"] == "UPCOMING_LIVE_EVENT"
+    # Durable deferred_upcoming.json is NOT mutated until terminal accounting
+    assert not (cfg1.state_dir / "deferred_upcoming.json").exists()
+
+    # Run upcoming-only batch on a fresh state dir -> NO_CHANGE -> finalize persists durable deferral
+    sub2 = tmp_path / "upcoming_only"
+    cfg2 = _make_config(job, sub2, videos=[upcoming_vid], now=t1)
+    cfg2.fetch_caption = None
+    prep2 = job.prepare(cfg2, days=8)
+    assert prep2["status"] == "NO_CHANGE"
+    assert prep2["video_count"] == 0
+    fin2 = job.finalize(cfg2, prep2["run_id"])
+    assert fin2["status"] == "NO_CHANGE"
+    assert fin2["coverage_advanced"] is True
+    assert fin2["claim_released"] is True
+    durable_path = cfg2.state_dir / "deferred_upcoming.json"
+    assert durable_path.exists()
+    durable = json.loads(durable_path.read_text(encoding="utf-8"))
+    assert [v["video_id"] for v in durable["videos"]] == ["ImEbI3588eM"]
+    assert durable["videos"][0]["published"] == upcoming_vid["published"]
+
+    # 2. Failed run preserves existing deferred_upcoming.json and still raises PARTIAL_CAPTION_FAILURE
+    t2 = t1 + datetime.timedelta(days=5)  # Outside 1-day coverage overlap!
+    class GenericFailApi:
+        def fetch(self, video_id):
+            raise VideoUnplayable(video_id, "Video is private", [])
+
+    monkeypatch.setattr(fetch_mod, "YouTubeTranscriptApi", GenericFailApi)
+    cfg3 = _make_config(job, sub2, repo=sub2 / "repo", videos=[], now=t2)
+    cfg3.fetch_caption = None
+    with pytest.raises(job.WatchlistJobError) as exc_info:
+        job.prepare(cfg3)
+    assert exc_info.value.code == "PARTIAL_CAPTION_FAILURE"
+    assert exc_info.value.details["omitted_video_ids"] == ["ImEbI3588eM"]
+    # Durable deferral preserved untouched on failed run
+    assert [v["video_id"] for v in json.loads(durable_path.read_text(encoding="utf-8"))["videos"]] == ["ImEbI3588eM"]
+
+    # 3. Re-entry from durable deferred_upcoming.json even when absent from next RSS feed and outside overlap
+    class AiredApi:
+        def fetch(self, video_id):
+            if video_id == "ImEbI3588eM":
+                return [SimpleNamespace(text="NVDA surged on AI chip demand.")]
+            raise RuntimeError("unexpected")
+
+    monkeypatch.setattr(fetch_mod, "YouTubeTranscriptApi", AiredApi)
+    cfg4 = _make_config(job, sub2, repo=sub2 / "repo", videos=[], now=t2)
+    cfg4.fetch_caption = None
+    prep4 = job.prepare(cfg4)
+    assert prep4["status"] == "PREPARED"
+    assert prep4["video_count"] == 1
+    manifest4 = json.loads((cfg4.state_dir / "runs" / prep4["run_id"] / "inputs/manifest.json").read_text(encoding="utf-8"))
+    assert [v["video_id"] for v in manifest4["videos"]] == ["ImEbI3588eM"]
+    # Original published timestamp preserved truthfully (never falsified)
+    assert manifest4["videos"][0]["published"] == upcoming_vid["published"]
+
+    # 4. Corrupt deferred_upcoming.json refuses (never silently resets)
+    sub_corrupt = tmp_path / "corrupt_deferred"
+    cfg_c = _make_config(job, sub_corrupt, videos=[], now=t1)
+    cfg_c.state_dir.mkdir(parents=True, exist_ok=True)
+    (cfg_c.state_dir / "deferred_upcoming.json").write_text('{"version": 99, "videos": "bad"}', encoding="utf-8")
+    with pytest.raises(job.WatchlistJobError) as exc_c:
+        job.prepare(cfg_c, days=8)
+    assert exc_c.value.code == "CORRUPT_DEFERRED_UPCOMING_STATE"
+
+
+def test_upcoming_durability_on_partial_failure_and_finalize_replay(tmp_path, monkeypatch):
+    """Durability defects: (1) new upcoming persists on partial failure; (2) finalize replay recovers failed queue write."""
+    from youtube_transcript_api._errors import VideoUnplayable
+
+    job = _load_job_module()
+    fetch_mod = job._load_s1_module(ROOT, "update_pipeline/scripts/fetch_transcripts.py", "fetch_transcripts")
+
+    t1 = datetime.datetime(2026, 12, 1, 18, 0, 0, tzinfo=datetime.timezone.utc)
+    upcoming_vid = {
+        "video_id": "ImEbI3588eM",
+        "title": "Stock Market Today: Live Preview",
+        "published": (t1 - datetime.timedelta(hours=2)).isoformat(),
+        "link": "https://www.youtube.com/watch?v=ImEbI3588eM",
+    }
+    bad_vid = _sample_video(t1, video_id="bad11111111")
+
+    # Defect 1: Fresh mixed [upcoming, generic completed-caption failure] hits PARTIAL_CAPTION_FAILURE
+    # but MUST durably persist the newly discovered positive-upcoming video without advancing coverage.
+    class MixedFailApi:
+        def fetch(self, video_id):
+            if video_id == "ImEbI3588eM":
+                raise VideoUnplayable(video_id, "This live event will begin in 119 minutes.", [])
+            raise VideoUnplayable(video_id, "Video unavailable", [])
+
+    monkeypatch.setattr(fetch_mod, "YouTubeTranscriptApi", MixedFailApi)
+    sub1 = tmp_path / "defect1"
+    cfg1 = _make_config(job, sub1, videos=[upcoming_vid, bad_vid], now=t1)
+    cfg1.fetch_caption = None
+    with pytest.raises(job.WatchlistJobError) as exc1:
+        job.prepare(cfg1, days=8)
+    assert exc1.value.code == "PARTIAL_CAPTION_FAILURE"
+    assert exc1.value.details["omitted_video_ids"] == ["bad11111111"]
+    assert not (cfg1.state_dir / "active_claim.json").exists()
+    assert not (cfg1.state_dir / "coverage.json").exists()
+    d1_path = cfg1.state_dir / "deferred_upcoming.json"
+    assert d1_path.exists(), "New upcoming video must be durably persisted on partial failure"
+    assert [v["video_id"] for v in json.loads(d1_path.read_text(encoding="utf-8"))["videos"]] == ["ImEbI3588eM"]
+
+    # Defect 2: Upcoming-only prepare -> NO_CHANGE; injected OSError on deferred_upcoming.json during finalize;
+    # restored normal writer + replayed finalize MUST recover and persist deferred_upcoming.json.
+    class UpcomingOnlyApi:
+        def fetch(self, video_id):
+            if video_id == "ImEbI3588eM":
+                raise VideoUnplayable(video_id, "This live event will begin in 119 minutes.", [])
+            raise RuntimeError("unexpected")
+
+    monkeypatch.setattr(fetch_mod, "YouTubeTranscriptApi", UpcomingOnlyApi)
+    sub2 = tmp_path / "defect2"
+    cfg2 = _make_config(job, sub2, videos=[upcoming_vid], now=t1)
+    cfg2.fetch_caption = None
+    prep2 = job.prepare(cfg2, days=8)
+    assert prep2["status"] == "NO_CHANGE"
+
+    real_atomic_write_json = job.atomic_write_json
+
+    def failing_deferred_write(path, payload, mode=0o600):
+        if Path(path).name == "deferred_upcoming.json":
+            raise OSError("injected deferred_upcoming write failure")
+        return real_atomic_write_json(path, payload, mode=mode)
+
+    monkeypatch.setattr(job, "atomic_write_json", failing_deferred_write)
+    with pytest.raises(OSError):
+        job.finalize(cfg2, prep2["run_id"])
+    assert (cfg2.state_dir / "coverage.json").exists()
+    assert not (cfg2.state_dir / "deferred_upcoming.json").exists()
+
+    # Restore normal writer and replay finalize -> must persist deferred_upcoming.json!
+    monkeypatch.setattr(job, "atomic_write_json", real_atomic_write_json)
+    fin2 = job.finalize(cfg2, prep2["run_id"])
+    assert fin2["status"] == "NO_CHANGE"
+    assert fin2["claim_released"] is True
+    d2_path = cfg2.state_dir / "deferred_upcoming.json"
+    assert d2_path.exists(), "Replayed finalize must recover missing deferred_upcoming.json"
+    assert [v["video_id"] for v in json.loads(d2_path.read_text(encoding="utf-8"))["videos"]] == ["ImEbI3588eM"]
+
+    # Newer-run queue-preservation control: older run replay must not resurrect resolved items
+    newer_run = {
+        "run_id": "newer-run-2",
+        "window_end": (t1 + datetime.timedelta(days=2)).isoformat(),
+        "deferred_videos": [],
+        "resolved_deferred_video_ids": ["ImEbI3588eM"],
+    }
+    job._ensure_coverage_advanced(cfg2.state_dir, newer_run, outcome="NO_CHANGE")
+    assert json.loads(d2_path.read_text(encoding="utf-8"))["videos"] == []
+    older_run = {
+        "run_id": "older-run-1",
+        "window_end": t1.isoformat(),
+        "deferred_videos": [{**upcoming_vid, "deferred_at": t1.isoformat(), "source_run_id": "older-run-1"}],
+        "resolved_deferred_video_ids": [],
+    }
+    job._ensure_coverage_advanced(cfg2.state_dir, older_run, outcome="NO_CHANGE")
+    assert json.loads(d2_path.read_text(encoding="utf-8"))["videos"] == []
