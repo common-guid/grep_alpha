@@ -86,9 +86,14 @@
 - symbol: AVGO
   status: watching
   target_entry: null
-  thesis: 2026-09-03:Bullish sentiment; analyzed as a focus stock as the Nasdaq and
+  thesis: '2026-09-03:Bullish sentiment; analyzed as a focus stock as the Nasdaq and
+
+    2026-12-11:Chip designer highlighted for after-hours earnings with little initial
+    reaction; despite expected 96% YoY earnings growth and 94% revenue growth, the
+    market has not rewarded the stock and it remains in a prolonged downtrend.'
   tags: Semi-Fabless, Software, Big_Tech, AI_Adjacent
   added: '2026-07-23'
+  date: '2026-12-11'
 - symbol: AXSM
   status: watching
   target_entry: null
@@ -174,9 +179,15 @@
 - symbol: COST
   status: watching
   target_entry: null
-  thesis: 2026-09-03:The stock is showing resilience by holding up relatively well
+  thesis: '2026-09-03:The stock is showing resilience by holding up relatively well
+
+    2026-12-11:Retailer that lost its 21-day moving average during a losing streak
+    but is holding up relatively well and edging higher after hours following a large
+    GAAP EPS beat. Forming a potential cup-with-handle or three-weeks-tight high handle
+    base as a watchlist candidate until overall market conditions improve.'
   tags: ''
   added: '2026-07-23'
+  date: '2026-12-11'
 - symbol: CRDO
   status: watching
   target_entry: null
@@ -406,9 +417,13 @@
     2026-10-05:Nice action, many components around buy points or hitting highs. Doing
     pretty well despite tricky environment. Right up at all these levels again, individual
     names looking good. Bouncing off 21-day line, potentially setting up a new base
-    with an early entry around 109.'
+    with an early entry around 109.
+
+    2026-12-11:Up nearly 4% on strong cybersecurity-led outperformance while still
+    below its 50-day line; highlighted as a potential way to gain software exposure
+    without buying extended individual cybersecurity names if the market strengthens.'
   tags: Software, ETF, Big_Tech
-  date: '2026-10-05'
+  date: '2026-12-11'
   added: '2026-07-23'
 - symbol: ITA
   status: watching
@@ -711,9 +726,13 @@
     2026-10-05:Chips have been on a tear, up almost 4% on the week. Recovered from
     being below 10-week moving average. Nvidia is a big component, but other strong
     stocks are also contributing. Important part of the AI and technology trade. Tight
-    action around 600 level, could break either way, need follow-up strength.'
+    action around 600 level, could break either way, need follow-up strength.
+
+    2026-12-11:Highlighted in a sector check as weak near its lows with a poor relative
+    strength line, reflecting broad trouble across chip and AI hardware names with
+    very few stocks above their 50-day lines.'
   tags: Semi-IDM, Semi-Fabless, ETF, AI_Adjacent
-  date: '2026-10-05'
+  date: '2026-12-11'
   added: '2026-07-23'
 - symbol: SNDK
   status: watching
@@ -1084,9 +1103,13 @@
 
     2026-10-05:Trending lower for quite some time, well below 21 and 50-day lines.
     Indicator of poor market breadth, showing that much of the market (excluding big
-    cap tech) looks awful.'
+    cap tech) looks awful.
+
+    2026-12-11:Highlighted as looking relatively constructive despite prior failed
+    breakouts; watching for a move back above 220 and the trendline as a potential
+    spot to dip a toe in incrementally.'
   tags: ETF, Broad_Market
-  date: '2026-10-05'
+  date: '2026-12-11'
   added: '2026-07-28'
 - symbol: SCHD
   status: watching
@@ -1239,9 +1262,15 @@
     2026-10-05:Had a really strong day today, nice bounce off 21-day line. AI scares
     prompted this move. Started weak but quickly recovered, finished at highs (upside
     reversal). Getting support at pivot for its base. Cybersecurity is a leading area,
-    showing strength even today.'
+    showing strength even today.
+
+    2026-12-11:Highlighted as the strongest cybersecurity ETF (ahead of CIBR and HACK
+    because it avoids laggard drags like Broadcom) after breaking out powerfully in
+    a weak market on the follow-through day. Held up well despite a 4.6% pullback
+    on heavy volume, with a tighter leash to take profits on a close below a shorter-term
+    moving average.'
   tags: ETF, Cybersecurity, Software, AI_Adjacent
-  date: '2026-10-05'
+  date: '2026-12-11'
   added: '2026-08-12'
 - symbol: CAKE
   status: watching
@@ -1346,9 +1375,14 @@
 - symbol: IBB
   status: watching
   target_entry: null
-  thesis: 2026-09-03:Looking strong, indicating a positive trend in the biotechnology
+  thesis: '2026-09-03:Looking strong, indicating a positive trend in the biotechnology
+
+    2026-12-11:Biotech/medical ETF highlighted as holding up well while the broader
+    market suffered correction damage, though moving slower than BUG; Justin Nielsen
+    notes he holds a position.'
   tags: ETF, Bio, Healthcare
   added: '2026-08-12'
+  date: '2026-12-11'
 - symbol: INSW
   status: watching
   target_entry: null
@@ -1529,9 +1563,14 @@
 - symbol: XBI
   status: watching
   target_entry: null
-  thesis: 2026-09-03:Looking strong and more spread out than IBB, indicating a positive
+  thesis: '2026-09-03:Looking strong and more spread out than IBB, indicating a positive
+
+    2026-12-11:Held in a small position from the follow-through day; pulling back
+    on low volume while remaining above the 21-day line, with potential to form a
+    handle setup if the market holds.'
   tags: ETF, Bio, Healthcare
   added: '2026-08-12'
+  date: '2026-12-11'
 - symbol: XLE
   status: watching
   target_entry: null
@@ -1562,9 +1601,14 @@
     2026-10-05:Trying to get above a downtrend line in a flat base, getting support
     where desired. Decent strength, outperformance (up 0.3%). Mixed bag: defensive,
     but also growth from aging population and AI impact. Area to watch, but need to
-    discern if it''s defensive rotation or growth excitement.'
+    discern if it''s defensive rotation or growth excitement.
+
+    2026-12-11:Highlighted as a bright spot and defensive area of the market holding
+    up well compared to cap-weighted indexes like the S&P 500 and Nasdaq Composite.
+    Supported by strength across healthcare and safe-haven medical/diagnostic stocks
+    with stable earnings.'
   tags: ETF, Healthcare, Bio, Pharma, MedTech
-  date: '2026-10-05'
+  date: '2026-12-11'
   added: '2026-08-12'
 - symbol: XOP
   status: watching
@@ -1593,9 +1637,16 @@
 - symbol: FROG
   status: watching
   target_entry: null
-  thesis: 2026-09-03:Tech earnings are fueling a bullish gain for Nasdaq, implying
+  thesis: '2026-09-03:Tech earnings are fueling a bullish gain for Nasdaq, implying
+
+    2026-12-11:Software stock showing strong positive divergence by holding above
+    its 40-week (200-day) line and posting multiple weekly closes near highs while
+    tech sold off, with earnings behind it. Looks like an early-stage model-book leader,
+    though its ~9.5%-10% ATR and wide-and-loose base require small 1%-3% position
+    sizing due to 25% gap-down risk.'
   tags: Software, Cloud
   added: '2026-09-01'
+  date: '2026-12-11'
 - symbol: IBKR
   status: watching
   target_entry: null
@@ -1623,9 +1674,10 @@
 - symbol: PLTR
   status: watching
   target_entry: null
-  thesis: ''
+  thesis: 2026-12-11:Briefly highlighted among software names as flirting with an
+    early entry during IGV's strong session.
   tags: Software, AI_Adjacent
-  date: '2026-11-02'
+  date: '2026-12-11'
   added: '2026-09-01'
 - symbol: SNOW
   status: watching
@@ -1710,14 +1762,18 @@
 - symbol: CRWD
   status: watching
   target_entry: null
-  thesis: 2026-10-05:Surged >130% from spring lows, top S&P 500 performer. AI is a
-    significant tailwind, increasing attack surface and making enterprise security
+  thesis: '2026-10-05:Surged >130% from spring lows, top S&P 500 performer. AI is
+    a significant tailwind, increasing attack surface and making enterprise security
     more strategic. Winning market share in platform consolidation. Has full security
     stack (endpoint, cloud, identity, AI tools), except network security. Incredible
     product. Customers want consolidation, metrics show scaling module usage. Best
     positioned to capitalize on AI, especially in runtime security.
+
+    2026-12-11:Highlighted during the security software sector check after a 4% decline,
+    holding support at its 50-day moving average with a double-bottom base still intact
+    following strong recent price performance.'
   tags: Cybersecurity, Software, Cloud, AI_Adjacent
-  date: '2026-10-05'
+  date: '2026-12-11'
   added: '2026-10-05'
 - symbol: CYBR
   status: watching
@@ -1791,11 +1847,15 @@
 - symbol: IBIT
   status: watching
   target_entry: null
-  thesis: 2026-10-05:Constructive off the bottom, went above and remained above the
+  thesis: '2026-10-05:Constructive off the bottom, went above and remained above the
     200-day moving average line, held gains after a nice thrust. Analyst looking for
     opportunity to add.
+
+    2026-12-11:Spot Bitcoin ETF highlighted as a cautionary/bearish gauge after dropping
+    18.6% on the week (7% on the day after an 11% prior-day drop), creating margin-call
+    selling pressure among risk-seeking crypto traders.'
   tags: ETF, Fintech
-  date: '2026-10-05'
+  date: '2026-12-11'
   added: '2026-10-05'
 - symbol: MRVL
   status: watching
@@ -1834,12 +1894,16 @@
 - symbol: OKTA
   status: watching
   target_entry: null
-  thesis: 2026-10-05:Plays in runtime real-time security. Has the full identity stack,
+  thesis: '2026-10-05:Plays in runtime real-time security. Has the full identity stack,
     seeing success from new modules. Starting to figure out how to monetize AI agents.
     Budgets shifting towards identity, and towards Okta. Best positioned on the identity
     side, which is becoming a new perimeter with AI agents.
+
+    2026-12-11:Up over 7% to close in the buy zone of a cup-with-handle base following
+    an upside reversal on earnings and positive cybersecurity sector news, though
+    price action has been volatile and durability of the sector AI catalyst is unclear.'
   tags: Cybersecurity, Software, Cloud, AI_Adjacent
-  date: '2026-10-05'
+  date: '2026-12-11'
   added: '2026-10-05'
 - symbol: RSPG
   status: watching
@@ -2048,9 +2112,13 @@
 - symbol: CBOE
   status: watching
   target_entry: null
-  thesis: ''
+  thesis: 2026-12-11:Exchange operator up 3.3% on the day, drawing safe-haven buying
+    as money rotates out of tech, and sitting actionable near a buy point in the early
+    stages of coming out of a big base with a strong relative strength line. Features
+    an earnings stability rank of 6 with consistent quarter-after-quarter top- and
+    bottom-line growth.
   tags: Financial_Services, Blue_Chip
-  date: '2026-11-02'
+  date: '2026-12-11'
   added: '2026-11-02'
 - symbol: DLTR
   status: watching
@@ -2087,3 +2155,187 @@
   tags: Metals, Manufacturing
   date: '2026-11-02'
   added: '2026-11-02'
+- symbol: ABNB
+  status: watching
+  target_entry: null
+  thesis: 2026-12-11:Broke out of a cup-with-handle base on earnings three weeks prior
+    over a $179.13 buy point, found support at its 50-day moving average, and pulled
+    back into the 5% buy zone with a B+ accumulation/distribution rating and healthy
+    relative strength line. Fundamentals turned around with accelerating Q3 earnings
+    and revenue, though overall market selling pressure remains a risk.
+  tags: Hospitality, E-commerce
+  date: '2026-12-11'
+  added: '2026-12-11'
+- symbol: HST
+  status: watching
+  target_entry: null
+  thesis: 2026-12-11:Hotel REIT owning luxury and upscale properties (Hawaii resorts,
+    Ritz-Carlton, Hyatt, Marriott) still in a buy zone as it tries to break out with
+    a decent relative strength line. Offers a 3% dividend yield alongside price performance
+    while benefiting from strong relative strength across hotel operators and resilient
+    economic data.
+  tags: Hospitality, Dividend
+  date: '2026-12-11'
+  added: '2026-12-11'
+- symbol: TMO
+  status: watching
+  target_entry: null
+  thesis: 2026-12-11:Very liquid large-cap medical research name in an uptrend finding
+    support at its 50-day moving average with institutional buying. Carries an earnings
+    stability rank of 7, reflecting a very stable track record of earnings.
+  tags: Healthcare, MedTech, Blue_Chip
+  date: '2026-12-11'
+  added: '2026-12-11'
+- symbol: PEJ
+  status: watching
+  target_entry: null
+  thesis: 2026-12-11:Invesco Leisure and Entertainment ETF (~40,000 average daily
+    shares) holding Expedia, DoorDash, hotels, and >5% ABNB that broke out of a cup-with-handle
+    base and held up constructively by pulling back to test its 50-day moving average.
+    Receiving money flow as capital rotates out of tech and remains actionable near
+    70, though it reversed slightly and may consolidate.
+  tags: Hospitality, Entertainment, ETF
+  date: '2026-12-11'
+  added: '2026-12-11'
+- symbol: MAR
+  status: watching
+  target_entry: null
+  thesis: 2026-12-11:Highlighted as a hotel group leader presenting an entry by breaking
+    a trendline from a high-handle shelf near closing highs. Backed by accelerating
+    revenue growth, an outperforming relative strength line, low ATR, and clear risk
+    control near the close or 21-day line.
+  tags: Hospitality
+  date: '2026-12-11'
+  added: '2026-12-11'
+- symbol: CHYM
+  status: watching
+  target_entry: null
+  thesis: 2026-12-11:High-PE fintech/payments stock that previously broke out over
+    35 on strong volume before reversing sharply back below its buy point and 21-day
+    moving average. The sell-off wiped out nearly two weeks of gains and forced an
+    exit from the Leaderboard model portfolio for a tiny loss to cut losses short
+    in a weak market.
+  tags: Fintech
+  date: '2026-12-11'
+  added: '2026-12-11'
+- symbol: CDNA
+  status: watching
+  target_entry: null
+  thesis: 2026-12-11:Diagnostic testing firm in the medical services group that pulled
+    back on below-average volume to test its 21-day line while holding above its 10-week
+    moving average after a strong uptrend. Potentially forming a new base or handle
+    as a constructive shakeout if the market steadies, though 2027 earnings carry
+    some concern.
+  tags: Healthcare
+  date: '2026-12-11'
+  added: '2026-12-11'
+- symbol: LSCC
+  status: watching
+  target_entry: null
+  thesis: 2026-12-11:Makes programmable chips for data centers enabling security and
+    encryption upgrades without replacing hardware, sparking a gap-up on an NSA encryption
+    warning. Holding near highs with strong fundamentals and forming a handle/double-bottom
+    buy area on the Leaderboard watchlist while waiting for broader market strength.
+  tags: Semi-Fabless, Cybersecurity
+  date: '2026-12-11'
+  added: '2026-12-11'
+- symbol: BMRN
+  status: watching
+  target_entry: null
+  thesis: '2026-12-11:Profitable biotech specializing in rare genetic diseases and
+    gene therapies in the #4-ranked profitable biotech group, with strong recent sales
+    growth and a blue dot on its relative strength line. Rose 4.8% as it forms a cup-with-handle
+    base approaching a 69.61 buy point on breakout watch.'
+  tags: Bio
+  date: '2026-12-11'
+  added: '2026-12-11'
+- symbol: NSIT
+  status: watching
+  target_entry: null
+  thesis: '2026-12-11:Midcap IT solutions provider (~$5B market cap) in the #15-ranked
+    computer tech services group with a 95 composite rating, solid recent earnings
+    and sales growth, and a blue dot on daily and weekly RS lines. Gained 2.4% in
+    a 6-week, 21%-deep consolidation above the 10-week line, approaching a 182.12
+    high and buyable above Friday''s high.'
+  tags: Unknown_Sector
+  date: '2026-12-11'
+  added: '2026-12-11'
+- symbol: QSR
+  status: watching
+  target_entry: null
+  thesis: 2026-12-11:Restaurant operator (Burger King, Popeyes, Tim Hortons, Firehouse
+    Subs) with a 95 composite rating, A accumulation/distribution rating, earnings
+    stability rank of 3, 27% ROE, and ~18% pretax margins. After breaking out past
+    a 78.91 handle buy point on expanding volume, it is pulling back on drying volume
+    to retest the buy point while holding above the entry and 50-day line.
+  tags: Hospitality
+  date: '2026-12-11'
+  added: '2026-12-11'
+- symbol: CMG
+  status: watching
+  target_entry: null
+  thesis: 2026-12-11:Restaurant-group name to watch after breaking out 7% on 11% above-average
+    volume over a 38.92 buy point from a bottoming base, clearing December 2025 weekly
+    resistance. Shows multiple consecutive up weeks and potential turnaround momentum
+    ahead of Q1 earnings.
+  tags: Hospitality
+  date: '2026-12-11'
+  added: '2026-12-11'
+- symbol: ADBE
+  status: watching
+  target_entry: null
+  thesis: 2026-12-11:Highlighted in the after-hours earnings wrap-up as a large-cap
+    laggard under pressure with a new CEO in place, down 3.5% after reporting earnings.
+  tags: Software
+  date: '2026-12-11'
+  added: '2026-12-11'
+- symbol: ANT
+  status: watching
+  target_entry: null
+  thesis: 2026-12-11:AI market leader showing positive divergence by closing up ~4%
+    on an outside-day upside reversal after dropping ~7.9% intraday, defending its
+    IPO base standard pivot and $83 IPO price while AI stocks sold off. Both hosts
+    hold positions, though it is highly volatile with risk of 25%+ adverse news gaps
+    and should hold the session low and pivot.
+  tags: AI_Adjacent, Software
+  date: '2026-12-11'
+  added: '2026-12-11'
+- symbol: TPC
+  status: watching
+  target_entry: null
+  thesis: 2026-12-11:Building/construction stock forming a standard cup-with-handle
+    pattern with a blue-dot RS line hitting new highs ahead of price, an upside reversal
+    off the lows, and improving quarterly numbers as it approaches the $100 level.
+    Uses today's low as a partial stop and the 21-day line as a final stop, though
+    prior bases have been deep and prone to failed breakouts.
+  tags: Manufacturing
+  date: '2026-12-11'
+  added: '2026-12-11'
+- symbol: RSPH
+  status: watching
+  target_entry: null
+  thesis: 2026-12-11:Equal-weight healthcare ETF highlighted as a cleaner gauge of
+    average healthcare stocks than XLV without large-cap laggard drag. Pulled back
+    cleanly to touch its 50-day line and broke above a declining tops line with a
+    1.47% gain on a day the Nasdaq fell over 2%.
+  tags: Healthcare, ETF
+  date: '2026-12-11'
+  added: '2026-12-11'
+- symbol: RSPT
+  status: watching
+  target_entry: null
+  thesis: 2026-12-11:Equal-weight technology ETF highlighted as holding up better
+    than cap-weighted XLK despite heavy selling in mega-cap tech and AI names, remaining
+    above both its 21-day and 200-day moving averages.
+  tags: Software, Hardware, ETF
+  date: '2026-12-11'
+  added: '2026-12-11'
+- symbol: GBTC
+  status: watching
+  target_entry: null
+  thesis: 2026-12-11:Bitcoin trust pulled up on the monthly chart for longer-term
+    context alongside IBIT, with the hosts noting its severe historical corrections
+    and projecting a potential downside magnet around 14.
+  tags: Unknown_Sector, ETF
+  date: '2026-12-11'
+  added: '2026-12-11'
